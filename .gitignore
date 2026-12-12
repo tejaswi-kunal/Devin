@@ -1,0 +1,7 @@
+node_modules/
+.env
+sandboxes/
+dashboard/dist/
+.DS_Store
+*.log
+*.tar.gz
