@@ -7,9 +7,6 @@ const BACKEND_PORT = 15000;
 const FRONTEND_PORT = 15173;
 const DB_PORT = 15432;
 
-/**
- * Detect the backend entry point by checking what actually exists
- */
 function detectBackendEntry(sandboxPath) {
   const candidates = [
     "src/index.js",
@@ -26,7 +23,6 @@ function detectBackendEntry(sandboxPath) {
     }
   }
 
-  // Fallback: check package.json
   try {
     const pkg = JSON.parse(fs.readFileSync(path.join(sandboxPath, "backend", "package.json"), "utf-8"));
     if (pkg.main) return pkg.main;
@@ -39,9 +35,7 @@ function detectBackendEntry(sandboxPath) {
   return "src/index.js"; // final fallback
 }
 
-/**
- * Detect DB type from backend dependencies
- */
+
 function detectDbType(sandboxPath) {
   try {
     const pkg = JSON.parse(fs.readFileSync(path.join(sandboxPath, "backend", "package.json"), "utf-8"));
@@ -513,9 +507,7 @@ function buildVerifyResult(passed, outputs, errors, attempts) {
   };
 }
 
-/**
- * Router: pass -> presentToUser, fail (under 2 attempts) -> debuggerAgent
- */
+
 export function deploymentVerifierRouter(state) {
   if (state.executionResult?.result === "pass") return "presentToUser";
   if ((state.deploymentAttempts || 0) >= 2) return "presentToUser";
