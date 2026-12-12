@@ -1,4 +1,4 @@
-import { getFileList, executeCommand, getSandboxInfo } from "../utils/sandboxManager.js";
+import { getFileList, executeCommand, getSandboxInfo, readFile } from "../utils/sandboxManager.js";
 import { assembleBackendEntry, assembleFrontendEntry } from "./assembleEntryPoints.js";
 
 export function phaseVerificationNode(state) {
@@ -109,6 +109,28 @@ export function phaseVerificationNode(state) {
     } catch (e) {
       console.warn(`   Assembly warning: ${e.message}`);
     }
+  }
+
+  // Cross-check frontend API calls against backend mounted routes
+  if (sandboxId && (phaseName.includes("frontend") || phaseName.includes("page") || phaseName.includes("ui") || phaseName.includes("integration"))) {
+    try {
+      const backendIndex = readFile(sandboxId, "backend/src/index.js") || "";
+      const mountedPrefixes = new Set(
+        Array.from(backendIndex.matchAll(/app\.\w+\(\s*['"](\/api\/[a-z0-9_-]+)/gi)).map((m) => m[1].toLowerCase())
+      );
+      if (mountedPrefixes.size > 0) {
+        const feFiles = getFileList(sandboxId).filter((f) => f.startsWith("frontend/src/") && /\.(jsx?|js)$/.test(f));
+        for (const feFile of feFiles) {
+          const src = readFile(sandboxId, feFile) || "";
+          for (const m of src.matchAll(/\bapi\.(?:get|post|put|patch|delete)\(\s*['"`](\/[a-z0-9_-]+)/gi)) {
+            const prefix = `/api/${m[1].slice(1).toLowerCase()}`;
+            if (prefix !== "/api/health" && !mountedPrefixes.has(prefix)) {
+              errors.push(`API contract mismatch: ${feFile} calls ${prefix} but backend/src/index.js mounts [${Array.from(mountedPrefixes).join(", ")}]`);
+            }
+          }
+        }
+      }
+    } catch (e) { /* non-fatal */ }
   }
 
   const passed = errors.length === 0;

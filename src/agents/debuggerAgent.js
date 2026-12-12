@@ -1,5 +1,6 @@
 import { safeCallGemini, callGemini, makeTokenDelta, emptyTokenDelta } from "../utils/gemini.js";
 import { readFile, getFileList, rollback } from "../utils/sandboxManager.js";
+import { SCAFFOLD_FILES } from "./coderAgent.js";
 
 const DEBUGGER_PROMPT = `You are the Debugger Agent in an AI software development team.
 
@@ -19,6 +20,7 @@ RULES:
 - Be SPECIFIC. Not "fix the import" but "change line 5 from 'import X from Y' to 'import { X } from Y'"
 - If the error is a missing dependency, say which package to install
 - If the error is in a different file than expected, identify which file
+- NEVER list locked scaffold files (backend/src/index.js, backend/src/config/db.js, backend/src/middleware/auth.js, frontend/src/App.jsx, frontend/src/utils/api.js) in affectedFiles — fix the non-scaffold route, model, or page file instead
 - Read the error message carefully — the line number and file path tell you exactly where to look`;
 
 export async function debuggerAgentNode(state) {
@@ -125,12 +127,12 @@ export async function debuggerAgentNode(state) {
   const shouldPromoteTier = newAttempts >= debugState.maxAttempts || debug.confidence === "low";
   const newTier = shouldPromoteTier ? debugState.tier + 1 : debugState.tier;
 
-  // If invoked from deploymentVerifier (currentTask is null), synthesize a repair task from affectedFiles
+  // If invoked from deploymentVerifier (currentTask is null), synthesize a repair task from non-scaffold affectedFiles
   let nextTask = currentTask;
   if (!nextTask && Array.isArray(debug.affectedFiles) && debug.affectedFiles.length > 0) {
     const repairFiles = debug.affectedFiles
       .map((f) => f.replace(/^\/?(app\/)?/, ""))
-      .filter((f) => f.endsWith(".js") || f.endsWith(".jsx"));
+      .filter((f) => (f.endsWith(".js") || f.endsWith(".jsx")) && !SCAFFOLD_FILES.has(f));
     if (repairFiles.length > 0) {
       nextTask = {
         taskId: `deploy-fix-${Date.now()}`,
@@ -143,12 +145,15 @@ export async function debuggerAgentNode(state) {
     }
   }
 
+  // Avoid looping Coder with null task if Debugger only blamed locked scaffold files
+  const finalTier = (!currentTask && !nextTask) ? 3 : newTier;
+
   return {
     ...(nextTask && !currentTask ? { currentTask: nextTask } : {}),
     debugState: {
-      tier: newTier,
+      tier: finalTier,
       attempts: shouldPromoteTier ? 0 : newAttempts,
-      maxAttempts: newTier === 2 ? 2 : 3,
+      maxAttempts: finalTier === 2 ? 2 : 3,
       rollbackAttempted: debugState.rollbackAttempted,
     },
     // Feed debug info back to reviewer → coder through reviewResult

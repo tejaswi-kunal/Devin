@@ -340,25 +340,60 @@ export async function deploymentVerifierNode(state) {
       outputs.push("Database check inconclusive");
     }
 
-    // ─── Step 8: Optional end-to-end auth+DB smoke test ─────
-    const hasAuthRoutes = fs.existsSync(path.join(sandboxPath, "backend", "src", "routes", "authRoutes.js"));
-    if (backendOk && frontendTest.success && hasAuthRoutes) {
+    // ─── Step 8: Optional end-to-end auth+DB+protected route smoke test ─────
+    const routesDir = path.join(sandboxPath, "backend", "src", "routes");
+    const routeFileNames = fs.existsSync(routesDir) ? fs.readdirSync(routesDir).filter((f) => f.endsWith(".js")) : [];
+    const registerRouteFile = routeFileNames.find((f) => {
+      if (f.toLowerCase().includes("auth")) return true;
+      try {
+        const src = fs.readFileSync(path.join(routesDir, f), "utf-8");
+        return /router\.\w+\s*\(\s*['"]\/register\b/.test(src);
+      } catch (e) { return false; }
+    });
+    const hasAuthContext = fs.existsSync(path.join(sandboxPath, "frontend", "src", "context", "AuthContext.jsx"));
+
+    if (backendOk && frontendTest.success && (registerRouteFile || hasAuthContext)) {
+      const smokeBodyFile = `/tmp/auth_smoke_${process.pid}.json`;
       try {
         const smokeEmail = `verify_${Date.now()}@example.com`;
         const payload = JSON.stringify({ name: "Verify User", username: "verifyuser", email: smokeEmail, password: "Password123!" });
         const statusStr = execSync(
-          `curl -s -o /dev/null -w "%{http_code}" -X POST -H "Content-Type: application/json" -d '${payload}' http://localhost:${FRONTEND_PORT}/api/auth/register`,
+          `curl -s -o "${smokeBodyFile}" -w "%{http_code}" -X POST -H "Content-Type: application/json" -d '${payload}' http://localhost:${FRONTEND_PORT}/api/auth/register`,
           { encoding: "utf-8", timeout: 10000 }
         ).trim();
         const code = parseInt(statusStr, 10) || 0;
+        let regJson = null;
+        try { regJson = JSON.parse(fs.readFileSync(smokeBodyFile, "utf-8")); fs.unlinkSync(smokeBodyFile); } catch (e) {}
+
         if (code === 200 || code === 201) {
           outputs.push(`Auth register smoke test passed: ${code}`);
+          const token = regJson?.data?.token || regJson?.token;
+          if (token) {
+            const indexPath = path.join(sandboxPath, "backend", "src", "index.js");
+            const indexSrc = fs.existsSync(indexPath) ? fs.readFileSync(indexPath, "utf-8") : "";
+            const resourceMatch = Array.from(indexSrc.matchAll(/app\.use\(\s*['"](\/api\/[a-z0-9_-]+)['"]/gi))
+              .map((m) => m[1])
+              .find((p) => p !== "/api/auth" && p !== "/api/users" && p !== "/api/health");
+            if (resourceMatch) {
+              const resCodeStr = execSync(
+                `curl -s -o /dev/null -w "%{http_code}" -H "Authorization: Bearer ${token}" http://localhost:${FRONTEND_PORT}${resourceMatch}`,
+                { encoding: "utf-8", timeout: 10000 }
+              ).trim();
+              const resCode = parseInt(resCodeStr, 10) || 0;
+              if (resCode >= 200 && resCode < 400) {
+                outputs.push(`Protected API smoke test (${resourceMatch}) passed: ${resCode}`);
+              } else if (resCode === 0 || resCode === 404 || resCode >= 500) {
+                errors.push(`Protected API smoke test (${resourceMatch}) failed with HTTP ${resCode}`);
+              }
+            }
+          }
         } else if (code === 0 || code === 404 || code >= 500) {
           errors.push(`Auth register smoke test failed with HTTP ${code} via http://localhost:${FRONTEND_PORT}/api/auth/register`);
         } else {
           outputs.push(`Auth register endpoint reachable (HTTP ${code})`);
         }
       } catch (e) {
+        try { fs.unlinkSync(smokeBodyFile); } catch (_) {}
         outputs.push(`Auth register smoke check skipped: ${e.message.slice(0, 80)}`);
       }
     }

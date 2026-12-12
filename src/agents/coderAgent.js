@@ -19,6 +19,7 @@ OUTPUT FORMAT (strict JSON — single file only):
 RULES:
 - ES module syntax ONLY (import/export, never require)
 - Express: use Router(), router.get/post/put/delete
+- API contract: check API ENDPOINTS in context and match exact sub-paths (relative to the /api/<resource> mount prefix, e.g. router.post('/register') for /api/auth/register) plus requestBody/responseBody field names.
 - DB: ALWAYS parameterized queries ($1, $2). NEVER string concatenation.
 - Models: return clean data (not raw {rows}). Mark async functions.
 - Response format EVERYWHERE: { success: true/false, data: ... } or { success: false, message: "..." }
@@ -73,7 +74,7 @@ DESIGN SYSTEM — DARK MODE (follow strictly):
 - Write COMPLETE files. No TODO. Keep concise: 60-120 lines.`;
 
 // Files created by sandbox scaffold — never overwrite these
-const SCAFFOLD_FILES = new Set([
+export const SCAFFOLD_FILES = new Set([
   "backend/src/index.js",
   "backend/src/config/db.js",
   "backend/src/middleware/auth.js",

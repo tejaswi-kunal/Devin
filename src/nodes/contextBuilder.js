@@ -59,19 +59,19 @@ export function contextBuilderNode(state) {
     f.endsWith("index.js") || f.endsWith("App.jsx") || f.endsWith("server.js")
   );
 
-  // Routes need: all models + middleware
+  // Routes need: all models + middleware + utils
   if (isBackendRoute) {
     registry.forEach(f => {
-      if (f.path?.includes("models/") || f.path?.includes("middleware/") || f.path?.includes("config/")) {
+      if (f.path?.includes("models/") || f.path?.includes("middleware/") || f.path?.includes("config/") || f.path?.includes("utils/")) {
         autoNeeded.add(f.path);
       }
     });
   }
 
-  // Pages need: api util + auth context + hooks
+  // Pages need: api util + auth context + hooks + components
   if (isFrontendPage) {
     registry.forEach(f => {
-      if (f.path?.includes("utils/api") || f.path?.includes("context/") || f.path?.includes("hooks/")) {
+      if (f.path?.includes("utils/api") || f.path?.includes("context/") || f.path?.includes("hooks/") || f.path?.includes("components/")) {
         autoNeeded.add(f.path);
       }
     });
@@ -199,14 +199,19 @@ export function contextBuilderNode(state) {
       })),
     };
   }
-  if (isFrontendTask && blueprint?.apiEndpoints) {
+  const isBackendRouteTask = filesToCreate.some(f => f.includes("backend/src/routes") || f.includes("controllers"));
+  if ((isFrontendTask || isBackendRouteTask) && blueprint?.apiEndpoints) {
     const taskText = `${currentTask.title} ${currentTask.description}`.toLowerCase();
     const relevantEndpoints = blueprint.apiEndpoints.filter(e => {
       const pathParts = e.path?.toLowerCase().split("/") || [];
       return pathParts.some(part => part.length > 2 && taskText.includes(part));
     });
-    const authEndpoints = blueprint.apiEndpoints.filter(e => e.path?.includes("/auth"));
-    const combined = [...new Set([...authEndpoints, ...relevantEndpoints])];
+    const authEndpoints = blueprint.apiEndpoints.filter(e =>
+      e.path?.includes("/auth") || e.path?.includes("/register") || e.path?.includes("/login")
+    );
+    const combined = isFrontendTask
+      ? [...new Set([...authEndpoints, ...relevantEndpoints])]
+      : [...new Set([...relevantEndpoints, ...(taskText.includes("auth") || taskText.includes("user") ? authEndpoints : [])])];
     context.apiEndpoints = combined.length > 0 ? combined : blueprint.apiEndpoints;
   }
 

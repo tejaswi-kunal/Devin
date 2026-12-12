@@ -308,10 +308,16 @@ export default function App() {
 }
 `);
 
-  // --- Frontend: src/index.css (Tailwind) ---
+  // --- Frontend: src/index.css (Tailwind + guaranteed dark base) ---
   fs.writeFileSync(path.join(frontendPath, "src/index.css"), `@tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+@layer base {
+  body {
+    @apply bg-gray-950 text-gray-100 antialiased;
+  }
+}
 `);
 
   // --- Frontend: tailwind.config.js ---
